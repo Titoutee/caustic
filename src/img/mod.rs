@@ -1,110 +1,27 @@
 use crate::geometry::{
-    Hittable, HittableList, Point3, Ray,
+    HittableList, Point3, Ray,
     color::Color3,
-    objects::{Sphere, TEST_SPHERE},
+    objects::Sphere,
     vec3::{MulS, Vec3},
 };
+use rand::{self, RngExt};
 
-use std::sync::Arc;
+#[inline]
+pub fn random_f64() -> f64 {
+    let mut rng = rand::rng();
+    rng.random_range(0.0..1.0)
+}
+
+#[inline]
+pub fn random_f64_in(min: f64, max: f64) -> f64 {
+    min + (max - min) * random_f64()
+}
 
 #[derive(Debug)]
 enum NetpbmVar {
     PPM,
     _PBM,
     _PGM,
-}
-
-/// Main PPM image format type, able to be serialized into the official binary format.
-#[derive(Debug)]
-pub struct PPM {
-    _type: NetpbmVar, // Always PPM for this usecase
-    size: (usize, usize),
-    aspect_ratio: f64, // Aspect ratio is only "ideal", in the sense that it does not certainly reflect the real ratio of the image, as height is constrainted to be an integer >=1... Thus, viewport sizze cannot be computed from using aspect ratio directly.
-    px: Vec<Color3>,   // size.0 * size.1 vector size
-}
-
-impl PPM {
-    pub fn new(width: usize, aspect_ratio: f64) -> Self {
-        let height = (width as f64 / aspect_ratio) as usize; // Aspect
-        PPM {
-            _type: NetpbmVar::PPM,
-            size: if height < 1 {
-                (1, width)
-            } else {
-                (height, width)
-            },
-            aspect_ratio,
-            px: Vec::from_fn(width * height, |_| Color3::new(0., 0., 0.)),
-        }
-    }
-
-    pub fn get_px(&self, c: (usize, usize)) -> &Color3 {
-        &self.px[(c.0 * self.size.1 + c.1) as usize]
-    }
-
-    pub fn set_px(&mut self, c: (usize, usize), px: Color3) {
-        self.px[(c.0 * self.size.1 + c.1) as usize] = px;
-    }
-
-    // Alter "self" image in place
-    pub fn render(&mut self) {
-        let camera = Camera::new(1.0, 2.0, Vec3(0., 0., 0.), self.size);
-        let mut world = HittableList::new();
-        world.add(Sphere::new(Vec3(0., 0., -1.), 0.5));
-
-        world.add(Sphere::new(Vec3(0., -100.5, -1.), 100.));
-
-        for i in 0..self.size.0 {
-            eprintln!("Scanlines remaining: {}", self.size.0 - i); // On stderr for now, may redirect to some other stream later on
-            for j in 0..self.size.1 {
-                let pixel_center = camera.pix00_loc
-                    + camera.pixel_delta_u.muls(j as f64)
-                    + camera.pixel_delta_v.muls(i as f64);
-                let ray_direction = pixel_center - camera.center;
-                let ray = Ray::new(camera.center, ray_direction);
-                let colour = ray.ray_color(&world);
-                self.set_px((i, j), colour);
-            }
-        }
-    }
-
-    pub fn write(&self) {
-        let magic = if let NetpbmVar::PPM = self._type {
-            3
-        } else {
-            panic!("Wrong Netpbm format type...");
-        };
-
-        let mut contents = String::new();
-        for i in 0..self.size.0 {
-            eprintln!("Scanlines remaining: {}", self.size.0 - i); // On stderr for now, may redirect to some other stream later on
-            for j in 0..self.size.1 {
-                contents.push_str(&format!("{}\n", self.get_px((i, j)).write()));
-            }
-        }
-
-        let contents = format!(
-            "P{}\n{} {}\n{}\n{}",
-            magic, self.size.1, self.size.0, 255, &contents
-        );
-        println!("{}", contents);
-    }
-}
-
-pub fn rainbow_test(width: usize, aspect_ratio: f64) {
-    let mut img = PPM::new(width, aspect_ratio);
-    for i in 0..img.size.0 {
-        for j in 0..img.size.1 {
-            let px = Color3::new(
-                i as f64 / (img.size.1 - 1) as f64,
-                j as f64 / (img.size.0 - 1) as f64,
-                0.,
-            );
-            img.set_px((i, j), px);
-        }
-    }
-
-    img.write();
 }
 
 #[derive(Debug)]
@@ -119,20 +36,31 @@ pub struct Camera {
     pixel_delta_v: Vec3,
     center: Point3,
     pix00_loc: Point3,
+    pub size: (usize, usize),
+    _type: NetpbmVar,      // Always PPM for this usecase
+    pub aspect_ratio: f64, // Aspect ratio is only "ideal", in the sense that it does not certainly reflect the real ratio of the image, as height is constrainted to be an integer >=1... Thus, viewport sizze cannot be computed from using aspect ratio directly.
+    px: Vec<Color3>,       // size.0 * size.1 vector size
+    pub samples_per_pixel: usize,
+    pixel_samples_scale: f64,
+    pub max_depth: usize, //  Maximum number of bounces that rays are able to take, a good average limit is 10
 }
 
 impl Camera {
-    pub fn new(
+    pub fn init(
         focal_length: f64,
         viewport_height: f64,
         center: Point3,
-        img: (usize, usize),
+        aspect_ratio: f64,
+        width: usize,
+        samples_per_pixel: usize,
+        max_depth: usize,
     ) -> Self {
-        let viewport_width = viewport_height * (img.1 as f64 / img.0 as f64);
+        let height = ((width as f64) / aspect_ratio).round() as usize;
+        let viewport_width = viewport_height * aspect_ratio;
         let viewport_u = Vec3(viewport_width, 0., 0.);
         let viewport_v = Vec3(0., -viewport_height, 0.);
-        let pixel_delta_u = viewport_u.muls(1. / (img.1 as f64));
-        let pixel_delta_v = viewport_v.muls(1. / (img.0 as f64));
+        let pixel_delta_u = viewport_u.muls(1. / (width as f64));
+        let pixel_delta_v = viewport_v.muls(1. / (height as f64));
         let viewport_upper_left =
             center - Vec3(0., 0., focal_length) - viewport_u.muls(0.5) - viewport_v.muls(0.5);
 
@@ -147,7 +75,78 @@ impl Camera {
             pixel_delta_v,
             center,
             pix00_loc: viewport_upper_left + (pixel_delta_u + pixel_delta_v).muls(0.5),
+            aspect_ratio,
+            size: if height < 1 {
+                (1, width)
+            } else {
+                (height, width)
+            },
+            _type: NetpbmVar::PPM,
+            px: Vec::from_fn(width * height, |_| Color3::new(0., 0., 0.)),
+            samples_per_pixel,
+            pixel_samples_scale: 1.0 / (samples_per_pixel as f64),
+            max_depth,
         }
+    }
+
+    pub fn get_px(&self, c: (usize, usize)) -> &Color3 {
+        &self.px[(c.0 * self.size.1 + c.1) as usize]
+    }
+
+    pub fn set_px(&mut self, c: (usize, usize), px: Color3) {
+        self.px[(c.0 * self.size.1 + c.1) as usize] = px;
+    }
+
+    fn get_ray(&self, i: usize, j: usize) -> Ray {
+        // Constructs a camera ray from the origin, directed at randomly sampled point around the pixel location (i, j)
+        let offset = Camera::sample_square();
+        let pixel_sample = self.pix00_loc
+            + self.pixel_delta_u.muls(i as f64 + offset.0)
+            + self.pixel_delta_v.muls(j as f64 + offset.1);
+        let ray_origin = self.center;
+        let ray_dir = pixel_sample - ray_origin;
+
+        Ray::new(ray_origin, ray_dir)
+    }
+
+    fn sample_square() -> Vec3 {
+        Vec3(random_f64() - 0.5, random_f64() - 0.5, 0.)
+    }
+
+    // Alter "self" image in place
+    pub fn render(&mut self) {
+        let magic = if let NetpbmVar::PPM = self._type {
+            3
+        } else {
+            panic!("Wrong Netpbm format type...");
+        };
+
+        let mut world = HittableList::new();
+        world.add(Sphere::new(Vec3(0., 0., -1.), 0.5));
+        world.add(Sphere::new(Vec3(0., -100.5, -1.), 100.));
+
+        let mut contents = String::new();
+
+        for i in 0..self.size.0 {
+            eprintln!("Scanlines remaining: {}", self.size.0 - i); // On stderr for now, may redirect to some other stream later on
+            for j in 0..self.size.1 {
+                let mut pixel_color = Vec3(0., 0., 0.);
+                for _ in 0..self.samples_per_pixel {
+                    let r = self.get_ray(j, i);
+                    pixel_color = pixel_color + r.ray_color(self.max_depth, &world);
+                }
+                contents.push_str(&format!(
+                    "{}\n",
+                    pixel_color.muls(self.pixel_samples_scale).write()
+                ));
+            }
+        }
+
+        let contents = format!(
+            "P{}\n{} {}\n{}\n{}",
+            magic, self.size.1, self.size.0, 255, &contents
+        );
+        println!("{}", contents);
     }
 }
 

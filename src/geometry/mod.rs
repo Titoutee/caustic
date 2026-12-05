@@ -92,6 +92,16 @@ pub mod interval {
         pub fn surrounds(&self, v: f64) -> bool {
             self.0 < v && v < self.1
         }
+
+        pub fn clamp(&self, x: f64) -> f64 {
+            if x < self.0 {
+                self.0
+            } else if x > self.1 {
+                self.1
+            } else {
+                x
+            }
+        }
     }
 
     pub const EMPTY: Interval = Interval(f64::MAX, -f64::MAX);
@@ -113,13 +123,21 @@ impl Ray {
         self.origin + self.dir.muls(t)
     }
 
-    pub fn ray_color(&self, world: &HittableList) -> Color3 {
-        let hit = world.hit(self, interval::Interval(0., f64::MAX));
+    pub fn ray_color(&self, depth: usize, world: &HittableList) -> Color3 {
+        if depth <= 0 {
+            return Vec3(0., 0., 0.); // If max recursion level is exceeded, we gather no more light
+        }
+
+        let semi_inf = interval::Interval(0.01, f64::MAX); // 0.001 min value of interval is her eto prevent shadow acne
+        let hit = world.hit(self, semi_inf);
+
         if let Some(hit) = hit {
-            return (hit.normal + Vec3(1., 1., 1.)).muls(0.5);
+            let direction = Vec3::random_on_hemisphere(&hit.normal);
+            let new_ray = Ray::new(hit.p, direction);
+            return new_ray.ray_color(depth - 1, world).muls(0.5);
         }
         let unit_dir = self.dir.unit();
-        let a = 0.5 * (unit_dir.0 + 1.0);
+        let a = 0.5 * (unit_dir.1 + 1.0);
         Vec3(1., 1., 1.).muls(1.0 - a) + Vec3(0.5, 0.7, 1.).muls(a)
     }
 }

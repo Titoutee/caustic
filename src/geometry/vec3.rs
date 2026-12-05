@@ -1,4 +1,10 @@
-use std::ops::{Add, Mul, Not, Sub};
+use core::f64::math::sqrt;
+use std::{
+    ffi::FromVecWithNulError,
+    ops::{Add, Mul, Not, Sub},
+};
+
+use crate::img::{random_f64, random_f64_in};
 pub trait MulS<T: Mul> {
     type Output;
 
@@ -78,6 +84,37 @@ impl Cross for Vec3 {
 impl Vec3 {
     pub fn init(x: f64, y: f64, z: f64) -> Self {
         Vec3(x, y, z)
+    }
+
+    pub fn random() -> Self {
+        Vec3(random_f64(), random_f64(), random_f64())
+    }
+
+    pub fn random_in(min: f64, max: f64) -> Self {
+        Vec3(
+            random_f64_in(min, max),
+            random_f64_in(min, max),
+            random_f64_in(min, max),
+        )
+    }
+
+    pub fn random_unit() -> Self {
+        loop {
+            let p = Self::random_in(-1., 1.);
+            let lensq = p.length_squared();
+            if 1e-160 < lensq && lensq <= 1. {
+                return p.muls(1. / sqrt(lensq));
+            }
+        }
+    }
+
+    pub fn random_on_hemisphere(normal: &Vec3) -> Self {
+        let on_unit_sphere = Self::random_unit();
+        if (on_unit_sphere.dot(*normal)) > 0.0 {
+            on_unit_sphere
+        } else {
+            !on_unit_sphere
+        }
     }
 
     pub fn length(&self) -> f64 {
