@@ -128,12 +128,16 @@ impl Ray {
             return Vec3(0., 0., 0.); // If max recursion level is exceeded, we gather no more light
         }
 
-        let semi_inf = interval::Interval(0.01, f64::MAX); // 0.001 min value of interval is her eto prevent shadow acne
+        let semi_inf = interval::Interval(0.01, f64::MAX); // 0.001 min value of interval is here to prevent shadow acne
         let hit = world.hit(self, semi_inf);
 
         if let Some(hit) = hit {
-            let direction = Vec3::random_on_hemisphere(&hit.normal);
+            // let direction = Vec3::random_on_hemisphere(&hit.normal);
+
+            // Lambertian distribution: see (this)[https://en.wikipedia.org/wiki/Lambertian_reflectance]
+            let direction = hit.normal + Vec3::random_unit();
             let new_ray = Ray::new(hit.p, direction);
+
             return new_ray.ray_color(depth - 1, world).muls(0.5);
         }
         let unit_dir = self.dir.unit();
