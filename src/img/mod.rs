@@ -1,5 +1,5 @@
 use crate::geometry::{
-    HittableList, Point3, Ray,
+    HittableList, Point3, Ray, ScatteringMode,
     color::Color3,
     objects::Sphere,
     vec3::{MulS, Vec3},
@@ -133,7 +133,8 @@ impl Camera {
                 let mut pixel_color = Vec3(0., 0., 0.);
                 for _ in 0..self.samples_per_pixel {
                     let r = self.get_ray(j, i);
-                    pixel_color = pixel_color + r.ray_color(self.max_depth, &world);
+                    pixel_color = pixel_color
+                        + r.ray_color(self.max_depth, &world, ScatteringMode::Lambertian);
                 }
                 contents.push_str(&format!(
                     "{}\n",

@@ -2,8 +2,8 @@ pub mod color;
 pub mod vec3;
 
 use crate::geometry::{color::Color3, vec3::Dot};
-use std::f64::consts::PI;
 use std::sync::Arc;
+use std::{f64::consts::PI, hint};
 use vec3::{MulS, Vec3};
 
 pub type Point3 = Vec3; // Useful alias for space points, without the abstraction that a point really is a 3D vector...
@@ -108,6 +108,22 @@ pub mod interval {
     pub const UNIVERSE: Interval = Interval(-f64::MAX, f64::MAX);
 }
 
+#[inline]
+pub fn direction_uniform_scattering(rec: &HitRecord) -> Vec3 {
+    Vec3::random_on_hemisphere(&rec.normal)
+}
+
+#[inline]
+pub fn direction_lambertian(rec: &HitRecord) -> Vec3 {
+    rec.normal + Vec3::random_unit()
+}
+
+#[derive(Debug)]
+pub enum ScatteringMode {
+    Uniform,
+    Lambertian,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Ray {
     origin: Point3,
@@ -123,7 +139,12 @@ impl Ray {
         self.origin + self.dir.muls(t)
     }
 
-    pub fn ray_color(&self, depth: usize, world: &HittableList) -> Color3 {
+    pub fn ray_color(
+        &self,
+        depth: usize,
+        world: &HittableList,
+        scattering_mode: ScatteringMode,
+    ) -> Color3 {
         if depth <= 0 {
             return Vec3(0., 0., 0.); // If max recursion level is exceeded, we gather no more light
         }
@@ -132,13 +153,14 @@ impl Ray {
         let hit = world.hit(self, semi_inf);
 
         if let Some(hit) = hit {
-            // let direction = Vec3::random_on_hemisphere(&hit.normal);
-
-            // Lambertian distribution: see (this)[https://en.wikipedia.org/wiki/Lambertian_reflectance]
-            let direction = hit.normal + Vec3::random_unit();
+            let direction = match scattering_mode {
+                ScatteringMode::Lambertian => direction_lambertian(&hit),
+                ScatteringMode::Uniform => direction_uniform_scattering(&hit),
+            };
             let new_ray = Ray::new(hit.p, direction);
-
-            return new_ray.ray_color(depth - 1, world).muls(0.5);
+            return new_ray
+                .ray_color(depth - 1, world, scattering_mode) // Scattering mode is of course inherited from one bounce to the next
+                .muls(0.5);
         }
         let unit_dir = self.dir.unit();
         let a = 0.5 * (unit_dir.1 + 1.0);
